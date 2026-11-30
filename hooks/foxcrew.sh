@@ -4,6 +4,8 @@
 #   stop           Stop and SubagentStop: runs the hook when Node 26+ is on PATH; without it,
 #                  ends at once with code 0, so a turn never shows a hook error.
 #   session-start  SessionStart: without Node 26+, one message for the person; else silent.
+#   seat           SessionStart after compaction or resume: gives the session back its own
+#                  FoxCrew seat code from its own log (../hook/src/seat.ts); silent without Node.
 # The key arrives from the plugin option «key» as CLAUDE_PLUGIN_OPTION_KEY and is
 # never written anywhere by this script.
 
@@ -28,6 +30,11 @@ case $1 in
   stop)
     if node_ok; then
       exec node "$here/../hook/bin/foxcrew-hook.mjs"
+    fi
+    ;;
+  seat)
+    if node_ok; then
+      exec node "$here/../hook/bin/foxcrew-seat.mjs"
     fi
     ;;
   session-start)

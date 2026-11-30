@@ -83,6 +83,19 @@ A single `claude -p` run is not counted. Claude Code exits right after the answe
 
 It never sends prompts, answers, tool input or output (seat codes included), file paths or file contents. It reads only the name of a tool call, to see that it is a FoxCrew tool.
 
+## Your seat code after compaction
+
+A session passes its seat code (`fxs_…`) to every FoxCrew tool. When Claude Code compacts the context, the code may drop out of it, and the session can no longer work with FoxCrew until someone gives it the code again.
+
+So after compaction, and when a session is resumed, a second small hook gives the session its own seat code back:
+
+- it reads only this session's own log, which already holds the code on your computer;
+- it takes the `seat_code` of the last FoxCrew tool call there and adds one line to the session's context: "Your FoxCrew seat code: …";
+- it writes no file and sends nothing anywhere; the code never leaves the computer;
+- without Node 26 it does nothing.
+
+This hook is separate from the one that counts time and tokens, which still reads only the names of tool calls.
+
 The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/foxcrew-foxcrew/`):
 
 - how far each session log was read;
@@ -97,6 +110,6 @@ The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/fo
 | `.claude-plugin/plugin.json` | The plugin and its one option, `key`. |
 | `.claude-plugin/marketplace.json` | This repository as a marketplace with one plugin. |
 | `.mcp.json` | The FoxCrew MCP server, with the key as a Bearer token. |
-| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node. |
+| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node, and after compaction or resume gives the session its seat code back. |
 | `hooks/foxcrew.sh` | The launcher: runs the hook when Node 26 or later is found, else ends quietly. |
 | `hook/` | The hook itself (TypeScript run by Node directly, no build step). |
