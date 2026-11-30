@@ -1,0 +1,14 @@
+{
+  "name": "foxcrew",
+  "owner": {
+    "name": "FoxCrew"
+  },
+  "description": "The FoxCrew plugin for Claude Code.",
+  "plugins": [
+    {
+      "name": "foxcrew",
+      "source": "./",
+      "description": "FoxCrew in Claude Code: the FoxCrew MCP server for tasks, and a hook that sends token counts and turn times of FoxCrew sessions."
+    }
+  ]
+}

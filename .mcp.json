@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "foxcrew": {
+      "type": "http",
+      "url": "https://app.foxcrew.org/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.key}"
+      }
+    }
+  }
+}

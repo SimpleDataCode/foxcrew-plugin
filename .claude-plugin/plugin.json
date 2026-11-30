@@ -1,0 +1,20 @@
+{
+  "name": "foxcrew",
+  "version": "0.1.0",
+  "description": "FoxCrew in Claude Code: the FoxCrew MCP server for tasks, and a hook that sends token counts and turn times of FoxCrew sessions.",
+  "author": {
+    "name": "FoxCrew"
+  },
+  "homepage": "https://foxcrew.org",
+  "repository": "https://github.com/SimpleDataCode/foxcrew-plugin",
+  "license": "MIT",
+  "userConfig": {
+    "key": {
+      "type": "string",
+      "title": "FoxCrew key",
+      "description": "Your personal FoxCrew key (fxp_…), from Settings at app.foxcrew.org. It opens your projects in every folder. Kept in the system's secure storage.",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}
