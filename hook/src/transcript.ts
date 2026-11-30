@@ -6,7 +6,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { usageKey, type UsageItem } from "./batch.ts";
 import { isObject } from "./config.ts";
-import { callsFoxCrew, isoTime, model, origin, requestId as reqId, semver, sessionName, uuid } from "./values.ts";
+import { callsFoxCrew, effort, isoTime, model, origin, requestId as reqId, semver, sessionName, uuid } from "./values.ts";
 
 export type TurnState = {
   promptId: string;
@@ -182,6 +182,7 @@ function toUsage(log: LogState, requestId: string, record: Record<string, unknow
     request_id: requestId,
     at,
     model: modelId,
+    effort: effort(record.effort),
     input_tokens: num(u.input_tokens),
     output_tokens: num(u.output_tokens),
     thinking_tokens: num(details.thinking_tokens),

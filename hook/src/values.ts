@@ -10,6 +10,8 @@ const AGENT_ID = /^[0-9a-f]{1,32}$/i;
 const MODEL = /^claude-[a-z0-9.-]{1,60}(?:\[[a-z0-9]{1,8}\])?$/;
 const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]{1,16})?$/;
 const ORIGIN = /^[a-z][a-z_]{0,31}$/;
+// The reasoning effort Claude Code writes on each model request (T-100).
+const EFFORT = /^(?:low|medium|high|xhigh|max)$/;
 const AGENT_TYPE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 // The one free field: a session name such as "03_Dev2_FoxCrew" or "04_Check&Test". Letters,
 // digits, spaces and . _ - & + # , ( ) only, at most 64 characters.
@@ -50,6 +52,11 @@ export function model(v: unknown): string | null {
 
 export function semver(v: unknown): string | null {
   return typeof v === "string" && SEMVER.test(v) ? v : null;
+}
+
+/** The effort of a request; anything else is null, never a parse miss (older logs have none). */
+export function effort(v: unknown): string | null {
+  return typeof v === "string" && EFFORT.test(v) ? v : null;
 }
 
 export function origin(v: unknown): string | null {

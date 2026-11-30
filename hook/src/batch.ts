@@ -13,6 +13,8 @@ export type UsageItem = {
   request_id: string;
   at: string;
   model: string;
+  /** The reasoning effort of the request (low … max), or null when the log does not say (T-100). */
+  effort: string | null;
   input_tokens: number;
   output_tokens: number;
   thinking_tokens: number;
@@ -68,6 +70,7 @@ export const ITEM_FIELDS: Record<Item["kind"], readonly string[]> = {
     "request_id",
     "at",
     "model",
+    "effort",
     "input_tokens",
     "output_tokens",
     "thinking_tokens",
