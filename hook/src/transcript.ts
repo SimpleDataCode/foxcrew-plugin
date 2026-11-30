@@ -151,7 +151,8 @@ export function readNew(log: LogState): ReadResult {
 
   const usage: UsageItem[] = [];
   for (const [requestId, r] of requests) {
-    const item = toUsage(log, requestId, r.record, r.promptId);
+    // The state read so far: the session's name may have come in this very read (T-102).
+    const item = toUsage({ ...log, sessionName: state.sessionName }, requestId, r.record, r.promptId);
     if (item) usage.push(item);
     else misses += 1;
   }
@@ -183,6 +184,7 @@ function toUsage(log: LogState, requestId: string, record: Record<string, unknow
     at,
     model: modelId,
     effort: effort(record.effort),
+    session_name: log.sessionName,
     input_tokens: num(u.input_tokens),
     output_tokens: num(u.output_tokens),
     thinking_tokens: num(details.thinking_tokens),
