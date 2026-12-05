@@ -83,6 +83,19 @@ A single `claude -p` run is not counted. Claude Code exits right after the answe
 
 It never sends prompts, answers, tool input or output (seat codes included), file paths or file contents. It reads only the name of a tool call, to see that it is a FoxCrew tool.
 
+## Whether a session is open
+
+FoxCrew shows on each seat's card whether its session is open and working, open and free, or closed. The counting hook speaks only at the end of a turn, so the plugin has one more small part for this, a watcher:
+
+- one background `node` process per computer, while at least one FoxCrew session is open; it wakes no model and spends no tokens;
+- every 30 seconds it reads Claude Code's own files of running sessions, `~/.claude/sessions/<pid>.json`, and every 5 minutes sends FoxCrew, for each open session that has called a FoxCrew tool: its id, its name and whether it is busy or free;
+- a session that never called a FoxCrew tool is dropped on your computer, before anything is sent: its name, pid and status never leave;
+- when a session closes, the watcher says so once; with no FoxCrew session left, it ends by itself;
+- SessionStart starts it; a turn of an open session starts it again if it is not running (after an update, or if it was stopped);
+- it prints nothing, and a network error just skips a round.
+
+Without Node 26, or where Claude Code writes no session files, FoxCrew shows the time of the session's last call instead.
+
 ## Your seat code after compaction
 
 A session passes its seat code (`fxs_…`) to every FoxCrew tool. When Claude Code compacts the context, the code may drop out of it, and the session can no longer work with FoxCrew until someone gives it the code again.
@@ -101,7 +114,18 @@ The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/fo
 - how far each session log was read;
 - the queue of rows not yet accepted;
 - the held rows of other sessions;
+- `state/watch.json`: the running watcher's pid, start time, version and key fingerprint;
 - `hook.log`: one line per error, with a code and a place and no content.
+
+## If a call fails after a pause
+
+After a pause of a few minutes, the first FoxCrew call of a session may fail with `ECONNRESET` or "The socket connection was closed unexpectedly". Claude Code keeps a connection to FoxCrew open between calls. On the way through Cloudflare, about one idle connection in five is dropped after about five minutes. The call then goes into a dead connection before it is sent, so the request never reaches FoxCrew. Repeat it once: the next call opens a new connection, and nothing is created twice.
+
+A call that creates something (a task, an idea, a question, a wiki page) and times out without an answer is different: FoxCrew may have done it. First check with the list (`list_tasks`, `list_ideas`, `list_questions`, `list_wiki_pages`), then repeat if it is not there.
+
+New projects get this as one of the FoxCrew default rules, so sessions read it in `get_instructions`.
+
+The hook needs nothing of the kind: it starts a new connection every time, and what it could not send stays in its queue for the next time. FoxCrew never counts a row twice.
 
 ## Files
 
@@ -110,6 +134,6 @@ The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/fo
 | `.claude-plugin/plugin.json` | The plugin and its one option, `key`. |
 | `.claude-plugin/marketplace.json` | This repository as a marketplace with one plugin. |
 | `.mcp.json` | The FoxCrew MCP server, with the key as a Bearer token. |
-| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node, and after compaction or resume gives the session its seat code back. |
-| `hooks/foxcrew.sh` | The launcher: runs the hook when Node 26 or later is found, else ends quietly. |
+| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node and starts the watcher, and after compaction or resume gives the session its seat code back. |
+| `hooks/foxcrew.sh` | The launcher: runs the hook and starts the watcher when Node 26 or later is found, else ends quietly. |
 | `hook/` | The hook itself (TypeScript run by Node directly, no build step). |

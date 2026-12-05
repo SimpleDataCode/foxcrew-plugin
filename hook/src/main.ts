@@ -5,6 +5,7 @@
 import { foxcrewHome, HookError } from "./config.ts";
 import { parseInput, run } from "./run.ts";
 import { Store } from "./store.ts";
+import { ensureWatcher } from "./watch.ts";
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -18,10 +19,23 @@ export async function main(): Promise<void> {
     const input = parseInput(await readStdin());
     await run(input, home, process.env);
   } catch (err) {
-    const code = err instanceof HookError ? err.code : "unexpected";
-    const where = err instanceof Error && !(err instanceof HookError) ? firstFrame(err) : "-";
-    new Store(home).logError(code, where);
+    logFailure(home, err);
   }
+  // T-175: under the plugin, the «alive» watcher runs while FoxCrew sessions are open; a turn
+  // starts it when it is not running (a session opened before the plugin was updated, or after
+  // the watcher was stopped).
+  try {
+    ensureWatcher(process.env);
+  } catch (err) {
+    // A HookError (no key, a bad address) was logged by the run above already.
+    if (!(err instanceof HookError)) logFailure(home, err);
+  }
+}
+
+function logFailure(home: string, err: unknown): void {
+  const code = err instanceof HookError ? err.code : "unexpected";
+  const where = err instanceof Error && !(err instanceof HookError) ? firstFrame(err) : "-";
+  new Store(home).logError(code, where);
 }
 
 /** The file and line of the error, without its message (a message may quote data). */

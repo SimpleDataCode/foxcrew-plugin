@@ -6,6 +6,8 @@
 #   session-start  SessionStart: without Node 26+, one message for the person; else silent.
 #   seat           SessionStart after compaction or resume: gives the session back its own
 #                  FoxCrew seat code from its own log (../hook/src/seat.ts); silent without Node.
+#                  With Node 26+, session-start also starts the «alive» watcher in the background
+#                  unless it runs (../hook/src/watch.ts, T-175); it prints nothing.
 # The key arrives from the plugin option «key» as CLAUDE_PLUGIN_OPTION_KEY and is
 # never written anywhere by this script.
 
@@ -43,6 +45,9 @@ case $1 in
       printf '%s\n' '{"systemMessage":"FoxCrew: time and tokens are not counted on this computer: Node 26 or later was not found. Tasks through MCP work as usual. Install Node 26 (nodejs.org) and start a new session."}'
       exit 0
     fi
+    cat >/dev/null 2>&1
+    node "$here/../hook/bin/foxcrew-watch.mjs" ensure </dev/null >/dev/null 2>&1
+    exit 0
     ;;
 esac
 cat >/dev/null 2>&1
