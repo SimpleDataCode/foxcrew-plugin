@@ -15,6 +15,12 @@ export type TurnState = {
   requestIds: string[];
 };
 
+/** A turn that is over: a run may be asked for it after the next one has begun (T-280). */
+export type PastTurn = { promptId: string; startedAt: string; origin: string | null; requests: number };
+
+/** How many of them a log remembers. */
+export const PAST_TURNS = 20;
+
 export type LogState = {
   path: string;
   /** keyVar of the project the log belongs to. */
@@ -28,6 +34,12 @@ export type LogState = {
   sessionName: string | null;
   ccVersion: string | null;
   turn: TurnState | null;
+  /** The turns before `turn`, the latest last; missing in states written before 0.6.0. */
+  past?: PastTurn[];
+  /** Where this version stopped reading, and the turn it was in. A hook before 0.6.0, still run by a
+   *  session opened before the update, moves `offset` on and forgets the turns it passes; it leaves
+   *  this as it is, so the part it read is read again (T-280). */
+  own?: { offset: number; turn: TurnState | null };
   updatedAt: string;
   /** The log has called a FoxCrew tool at least once. Under the plugin only such sessions are
    *  sent (T-091); missing in states written before. */
@@ -38,20 +50,24 @@ export type ReadResult = {
   state: LogState;
   usage: UsageItem[];
   misses: number;
+  /** Where the read began: with the session, what makes the key of its misses. */
+  start: number;
 };
 
 const MAX_READ = 64 * 1024 * 1024;
 
-export function readNew(log: LogState): ReadResult {
+export function readNew(from: LogState): ReadResult {
+  // Read again after an older hook: the same keys, so nothing counts twice.
+  const log: LogState = from.own && from.own.offset !== from.offset ? { ...from, ...from.own } : from;
   let size: number;
   try {
     size = statSync(log.path).size;
   } catch {
-    return { state: log, usage: [], misses: 0 };
+    return { state: log, usage: [], misses: 0, start: log.offset };
   }
   // A log that shrank was replaced: start again from the top (keys keep it from counting twice).
   const start = size < log.offset ? 0 : log.offset;
-  if (size === start) return { state: log, usage: [], misses: 0 };
+  if (size === start) return { state: log, usage: [], misses: 0, start: log.offset };
 
   const length = Math.min(size - start, MAX_READ);
   const buf = Buffer.alloc(length);
@@ -64,7 +80,7 @@ export function readNew(log: LogState): ReadResult {
 
   // Only whole lines: a line still being written is read next time.
   const lastNewline = buf.lastIndexOf(0x0a);
-  if (lastNewline < 0) return { state: log, usage: [], misses: 0 };
+  if (lastNewline < 0) return { state: log, usage: [], misses: 0, start: log.offset };
 
   const state: LogState = { ...log, turn: log.turn ? { ...log.turn, requestIds: [...log.turn.requestIds] } : null };
   const requests = new Map<string, { record: Record<string, unknown>; promptId: string | null }>();
@@ -127,6 +143,10 @@ export function readNew(log: LogState): ReadResult {
         if (state.turn?.promptId !== promptId) {
           const turnOrigin = record.turnOrigin === undefined ? null : origin(record.turnOrigin);
           if (record.turnOrigin !== undefined && !turnOrigin) misses += 1;
+          if (state.turn) {
+            const { requestIds, ...was } = state.turn;
+            state.past = [...(state.past ?? []), { ...was, requests: requestIds.length }].slice(-PAST_TURNS);
+          }
           state.turn = { promptId, startedAt, origin: turnOrigin, requestIds: [] };
         }
         break;
@@ -158,8 +178,9 @@ export function readNew(log: LogState): ReadResult {
   }
 
   state.offset = start + lastNewline + 1;
+  state.own = { offset: state.offset, turn: state.turn };
   state.updatedAt = new Date().toISOString();
-  return { state, usage, misses };
+  return { state, usage, misses, start };
 }
 
 function toUsage(log: LogState, requestId: string, record: Record<string, unknown>, promptId: string | null): UsageItem | null {

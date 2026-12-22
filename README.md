@@ -52,6 +52,7 @@ Then restart Claude Code, or run `/reload-plugins` in a running session.
 
 - A new version arrives only when its `version` in `.claude-plugin/plugin.json` changes.
 - Your key and the hook's queue are kept across updates.
+- Sessions opened before the update run the old hook until they are restarted or reloaded. Up to version 0.5.0 a turn or a subagent that finished at the same moment as another could be missed; from 0.6.0 it is not, once every open session runs the new version.
 
 ## Remove
 
@@ -112,10 +113,11 @@ This hook is separate from the one that counts time and tokens, which still read
 The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/foxcrew-foxcrew/`):
 
 - how far each session log was read;
-- the queue of rows not yet accepted;
+- the queue of rows not yet accepted: at most 90 days and 120 MB, the oldest go first; a row FoxCrew keeps refusing for a day is dropped;
+- `inbox/`: what each run of the hook was started for, until it is done. When several sessions finish at once, one run does the work of all;
 - the held rows of other sessions;
 - `state/watch.json`: the running watcher's pid, start time, version and key fingerprint;
-- `hook.log`: one line per error, with a code and a place and no content.
+- `hook.log`: one line per error, with a code and a place and no content; at 1 MB it becomes `hook.log.1`.
 
 ## If a call fails after a pause
 

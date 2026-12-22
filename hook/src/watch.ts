@@ -156,6 +156,8 @@ export async function sendAlive(url: string, key: string, body: AliveBody): Prom
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
       body: JSON.stringify(body),
+      // A redirect is not an answer of this endpoint: the body goes to no other address.
+      redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     await res.body?.cancel().catch(() => undefined);
