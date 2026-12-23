@@ -1,7 +1,7 @@
 // The batch the hook sends: numbers, ids and names only (docs/hook-contract.md).
 // Every field that may leave the computer is listed here; tests check that nothing else does.
 
-export const CLIENT = "foxcrew-hook/0.7.0";
+export const CLIENT = "foxcrew-hook/0.8.0";
 
 export type UsageItem = {
   kind: "usage";
@@ -18,6 +18,7 @@ export type UsageItem = {
   /** The session's name as the log knows it when the request is read (T-102): lets the service match
    *  a session whose turns were never sent, such as one read from before the plugin. */
   session_name: string | null;
+  forked_from?: string | null;
   input_tokens: number;
   output_tokens: number;
   thinking_tokens: number;
@@ -35,6 +36,8 @@ export type TurnItem = {
   session_id: string;
   prompt_id: string;
   session_name: string | null;
+  /** The session this one was branched from (T-333); missing in a row that a hook before 0.8.0 left in the queue. */
+  forked_from?: string | null;
   origin: string | null;
   started_at: string;
   ended_at: string;
@@ -75,6 +78,7 @@ export const ITEM_FIELDS: Record<Item["kind"], readonly string[]> = {
     "model",
     "effort",
     "session_name",
+    "forked_from",
     "input_tokens",
     "output_tokens",
     "thinking_tokens",
@@ -91,6 +95,7 @@ export const ITEM_FIELDS: Record<Item["kind"], readonly string[]> = {
     "session_id",
     "prompt_id",
     "session_name",
+    "forked_from",
     "origin",
     "started_at",
     "ended_at",

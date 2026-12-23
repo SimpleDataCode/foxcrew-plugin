@@ -83,18 +83,21 @@ For those sessions the hook sends numbers, ids and names only:
 - web search and fetch counts;
 - turn start and end times and the number of requests;
 - the session's name, such as `02_Dev1_FoxCrew`, by which FoxCrew finds the project;
+- for a session made with `/branch` or `--fork-session`, the id of the session it was made from: its tokens and time go to the same project;
 - the Claude Code version.
 
 A single `claude -p` run is not counted. Claude Code exits right after the answer, before the hook running in the background has finished. Sessions in a terminal window or in VS Code are counted.
 
 It never sends prompts, answers, tool input or output (seat codes included), file paths or file contents. It reads only the name of a tool call, to see that it is a FoxCrew tool.
 
+A name that Claude Code made up itself is not sent, because it is made of the words of your conversation: the title of a session you did not name, and the name `/branch` gives when you give none (`… (Branch)`). One case cannot be told apart: after `/rename` without a name Claude Code also makes one up, and writes it down as yours. That name is sent.
+
 ## Whether a session is open
 
 FoxCrew shows on each seat's card whether its session is open and working, open and free, or closed. The counting hook speaks only at the end of a turn, so the plugin has one more small part for this, a watcher:
 
 - one background `node` process per computer, while at least one FoxCrew session is open; it wakes no model and spends no tokens;
-- every 30 seconds it reads Claude Code's own files of running sessions, `~/.claude/sessions/<pid>.json`, and every 5 minutes sends FoxCrew, for each open session that has called a FoxCrew tool: its id, its name and whether it is busy or free;
+- every 30 seconds it reads Claude Code's own files of running sessions, `~/.claude/sessions/<pid>.json`, and every 5 minutes sends FoxCrew, for each open session that has called a FoxCrew tool: its id, its name if you gave it one, and whether it is busy or free;
 - a session that never called a FoxCrew tool is dropped on your computer, before anything is sent: its name, pid and status never leave;
 - when a session closes, the watcher says so once; with no FoxCrew session left, it ends by itself;
 - SessionStart starts it; a turn of an open session starts it again if it is not running (after an update, or if it was stopped);

@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { BATCH_FIELDS, CLIENT, ITEM_FIELDS, type Batch, type Item } from "./batch.ts";
 import { safeWireValue } from "./values.ts";
 import type { Queued, Store } from "./store.ts";
+import { outgoing } from "./transcript.ts";
 
 export const ENDPOINT = "/api/hook/usage";
 const BATCH_SIZE = 500;
@@ -124,9 +125,10 @@ export async function sendProject(
   key: string | undefined,
   deadline: number = Date.now() + 30_000,
   now: number = Date.now(),
+  sources: Map<string, string | null> = new Map(),
 ): Promise<SendOutcome> {
-  // The limits hold for a queue that is not being sent too.
-  const queue = tidyQueue(store, project, now);
+  // The limits hold for a queue that is not being sent too. A row of a hook before 0.8.0 has any name (T-333).
+  const queue = tidyQueue(store, project, now).map((i): Queued => ("forked_from" in i ? i : outgoing(i, sources)));
   if (!key) return "no_key";
   const fp = fingerprint(url, key);
   const blocked = store.blockedFingerprint(project);

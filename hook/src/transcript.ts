@@ -4,7 +4,7 @@
 // Nothing but ids, names, timestamps and counts is taken from a record.
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { usageKey, type UsageItem } from "./batch.ts";
+import { usageKey, type Item, type UsageItem } from "./batch.ts";
 import { HookError, isObject } from "./config.ts";
 import { agentId, agentType, callsFoxCrew, effort, isoTime, KEY_VAR, logPath, model, origin, requestId as reqId, semver, sessionName, uuid } from "./values.ts";
 
@@ -65,6 +65,9 @@ export type LogState = {
   marked?: boolean;
   /** Which file was read: another one under the same path is read from its top (T-301). */
   ino?: number;
+  /** A session's own log: the session it was branched from, null when it is no branch (T-333). Missing: it has
+   *  no request yet that would tell, or a hook before 0.8.0 read it last. */
+  forkedFrom?: string | null;
 };
 
 /** An entry of state/logs.json, checked: null when it is not one, and the log is then read from its top. */
@@ -92,6 +95,7 @@ export function parseLogState(path: string, data: unknown): LogState | null {
     ...(data.foxcrew === true ? { foxcrew: true } : {}),
     ...(data.marked === true ? { marked: true } : {}),
     ...(typeof data.ino === "number" ? { ino: data.ino } : {}),
+    ...(data.forkedFrom === null || uuid(data.forkedFrom) ? { forkedFrom: uuid(data.forkedFrom) } : {}),
   };
 }
 
@@ -138,6 +142,7 @@ export type ReadResult = {
 };
 
 const MAX_READ = 64 * 1024 * 1024;
+const PIECE = 1024 * 1024;
 
 // A fork's log begins with the conversation it was forked from. Claude Code says so in the copy (since
 // 2.1.327): a request names the session that made it, a turn has in turnPromptId the number it had. An
@@ -151,6 +156,57 @@ const MAX_READ = 64 * 1024 * 1024;
 function copyOf(record: Record<string, unknown>, log: LogState): string | null {
   const session = uuid(record.requestSessionId) ?? uuid(isObject(record.forkedFrom) ? record.forkedFrom.sessionId : null) ?? (log.agentId ? uuid(record.sessionId) : null);
   return session === log.sessionId ? null : session;
+}
+
+/**
+ * Where the session of a log is from, after one more request of the log: the last one copied into it names the
+ * nearest session that made a request itself. The first one that is no copy says that there are no more.
+ */
+const sourceAfter = (was: string | null | undefined, copiedFrom: string | null): string | null => copiedFrom ?? was ?? null;
+
+/** The same of the part that was read before, by a hook that did not keep it. Undefined: there is no request in it. */
+function sourceBefore(log: LogState): string | null | undefined {
+  let source: string | undefined;
+  for (const line of linesOf(log.path, log.offset)) {
+    let record: unknown;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(record) || !isRequest(record)) continue;
+    const from = copyOf(record, log);
+    if (!from) return sourceAfter(source, null);
+    source = from;
+  }
+  return source;
+}
+
+/** A model request. What Claude Code writes in the place of one that failed is none. */
+const isRequest = (record: Record<string, unknown>): boolean =>
+  record.type === "assistant" && reqId(record.requestId) !== null && isObject(record.message) && record.message.model !== "<synthetic>";
+
+/** The whole lines at the top of a file, read piece by piece: most often the first few are enough. */
+function* linesOf(path: string, end: number): Generator<string> {
+  const fd = openSync(path, "r");
+  try {
+    let rest = Buffer.alloc(0);
+    for (let at = 0; at < end; ) {
+      const piece = Buffer.alloc(Math.min(PIECE, end - at));
+      const got = readSync(fd, piece, 0, piece.length, at);
+      if (got === 0) return;
+      at += got;
+      rest = Buffer.concat([rest, piece.subarray(0, got)]);
+      let start = 0;
+      for (let to = rest.indexOf(0x0a); to >= 0; to = rest.indexOf(0x0a, start)) {
+        yield rest.toString("utf8", start, to);
+        start = to + 1;
+      }
+      rest = rest.subarray(start);
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 const isCopiedTurn = (record: Record<string, unknown>): boolean =>
@@ -188,6 +244,8 @@ export function readNew(from: LogState): ReadResult {
   // A log that shrank, or is another file now, was replaced: start again from the top (keys keep it
   // from counting twice).
   if (size < log.offset || (log.ino !== undefined && log.ino !== ino)) log = fromTop(log);
+  // Once for a log: what is read from here on is looked at below.
+  if (log.agentId === null && log.forkedFrom === undefined && log.offset > 0) log = { ...log, forkedFrom: sourceBefore(log) };
   const start = log.offset;
   if (size === start) return nothing(file);
 
@@ -248,6 +306,7 @@ export function readNew(from: LogState): ReadResult {
           break;
         }
         if (message.model === "<synthetic>") break;
+        if (log.agentId === null) state.forkedFrom = sourceAfter(state.forkedFrom, from);
         if (!isObject(message.usage) || !model(message.model) || !isoTime(record.timestamp)) {
           misses += from ? 0 : 1;
           break;
@@ -351,11 +410,31 @@ export function readNew(from: LogState): ReadResult {
 /** The state of a log that was replaced: its turns are known, but not where they are now. */
 function fromTop(log: LogState): LogState {
   const turns = [...(log.past ?? []), ...(log.turn ? [pastTurn(log.turn)] : [])];
-  return { ...log, offset: 0, turn: null, own: { offset: 0, turn: null }, past: turns.slice(-PAST_TURNS).map(({ promptId, startedAt, origin, requests }) => ({ promptId, startedAt, origin, requests })) };
+  return { ...log, forkedFrom: undefined, offset: 0, turn: null, own: { offset: 0, turn: null }, past: turns.slice(-PAST_TURNS).map(({ promptId, startedAt, origin, requests }) => ({ promptId, startedAt, origin, requests })) };
 }
 
 export function pastTurn({ requestIds, ...turn }: TurnState): PastTurn {
   return { ...turn, requests: requestIds.length };
+}
+
+/** Where every session is from whose own log tells it (T-333). */
+export function sourcesOf(logs: Iterable<LogState>): Map<string, string | null> {
+  const sources = new Map<string, string | null>();
+  for (const { sessionId, forkedFrom } of logs) if (forkedFrom !== undefined && !sources.get(sessionId)) sources.set(sessionId, forkedFrom);
+  return sources;
+}
+
+/** How Claude Code ends the name it gives a branch when the person gives none. The rest are the first words of the conversation. */
+const MADE_UP = / \(Branch(?: \d+)?\)$/;
+
+/** The name that may leave the computer. `source` as above; undefined: it is not known whether the session is a branch. */
+export const givenName = (name: string | null, source: string | null | undefined): string | null => (source !== null && name !== null && MADE_UP.test(name) ? null : name);
+
+/** A row as it goes into the queue. Only then is it told what its session is: the name stands in the log before the copies do. */
+export function outgoing(item: Item, sources: Map<string, string | null>): Item {
+  if (item.kind === "parse_miss") return item;
+  const source = sources.get(item.session_id);
+  return { ...item, session_name: givenName(item.session_name, source), forked_from: source ?? null };
 }
 
 function toUsage(log: LogState, requestId: string, record: Record<string, unknown>, promptId: string | null): UsageItem | null {

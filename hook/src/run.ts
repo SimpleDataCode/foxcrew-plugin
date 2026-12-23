@@ -19,7 +19,7 @@ import { HookError, isObject, loadConfig, loadEnvFile, pluginSetup, projectFor, 
 import { sendProject, tidyQueue, type SendOutcome } from "./send.ts";
 import { grew, keyAfter, marksOf, maybeCopy, ownerOf, parseMarks, sizeAt, type KeyEvent, type Marks, type ReadLog, type SessionKey } from "./owner.ts";
 import { requestNumber, Store } from "./store.ts";
-import { pastTurn, readNew, type Copied, type LogState, type PastTurn, type ReadResult } from "./transcript.ts";
+import { outgoing, pastTurn, readNew, sourcesOf, type Copied, type LogState, type PastTurn, type ReadResult } from "./transcript.ts";
 import { agentId, agentType, isoTime, KEY_VAR, logPath, PLUGIN_KEY, PLUGIN_PREFIX, PROJECT_KEY, uuid } from "./values.ts";
 
 /** The whole sending part of a run stays well inside the 60 s after which a lock counts as stale. */
@@ -178,7 +178,7 @@ export async function run(input: HookInput, home: string, env: NodeJS.ProcessEnv
         if (pass > 0 && result.sent[p.keyVar] === "kept") continue;
         const key = keys[p.keyVar];
         const valid = key !== undefined && shape.test(key) ? key : undefined;
-        result.sent[p.keyVar] = await sendProject(store, p.keyVar, config.url, valid, deadline, now().getTime());
+        result.sent[p.keyVar] = await sendProject(store, p.keyVar, config.url, valid, deadline, now().getTime(), c.sources);
         if (result.sent[p.keyVar] === "no_key" && pass === 0) store.logError("no_key", p.keyVar);
       }
       // A queue of another key got rows here: it is sent by that key's own runs, but its limits hold.
@@ -191,7 +191,7 @@ export async function run(input: HookInput, home: string, env: NodeJS.ProcessEnv
 }
 
 /** Steps 1-4: every request and every known log, into the queues. Under the lock. */
-function collect(store: Store, config: Config, pluginVar: string | null, now: () => Date): { waiting: Set<string>; queues: string[] } {
+function collect(store: Store, config: Config, pluginVar: string | null, now: () => Date): { waiting: Set<string>; queues: string[]; sources: Map<string, string | null> } {
   store.sweep();
   store.confirmClock(now().getTime());
   // Requests of the other kind of run (the plugin's and a hook installed by hand may share the
@@ -267,6 +267,10 @@ function collect(store: Store, config: Config, pluginVar: string | null, now: ()
       copied: read.copied,
     });
   }
+
+  const sources = sourcesOf(Object.values(logs));
+  // A subagent may end before the session's first request is in its log. Until then nobody can say of whom it is a branch.
+  const untold = new Set(parts.flatMap(({ log }) => (log.agent || log.ino === null ? [] : [logs[log.path]?.sessionId ?? ""])).filter((id) => !sources.has(id)));
 
   // Once more, after the logs: a session opened with another key meanwhile has told so before it
   // wrote a row, so no row read above is of a key that is not known here. What came now is done next.
@@ -354,7 +358,7 @@ function collect(store: Store, config: Config, pluginVar: string | null, now: ()
   /** Queues that could not be written: a folder in their place that cannot be removed, a full disk. */
   const unsaved = new Set<string>();
   const add = (p: string, items: Item[]) => {
-    if (items.length > 0) queues.set(p, [...(queues.get(p) ?? []), ...items]);
+    if (items.length > 0) queues.set(p, [...(queues.get(p) ?? []), ...items.map((i) => outgoing(i, sources))]);
   };
   const released: { keyVar: string; sessionId: string }[] = [];
   if (pluginVar) {
@@ -364,7 +368,7 @@ function collect(store: Store, config: Config, pluginVar: string | null, now: ()
     const foxcrew = new Set([...calling, ...Object.values(logs).filter((l) => l.foxcrew).map((l) => l.sessionId)]);
     const held = new Map<string, { keyVar: string; sessionId: string }>();
     for (const r of [...read, ...Object.values(logs).map((l) => ({ project: l.project, sessionId: l.sessionId, items: [] }))]) {
-      if (foxcrew.has(r.sessionId)) {
+      if (foxcrew.has(r.sessionId) && !untold.has(r.sessionId)) {
         add(r.project, r.items);
         held.set(`${r.project} ${r.sessionId}`, { keyVar: r.project, sessionId: r.sessionId });
       } else if (!store.appendPending(r.project, r.sessionId, r.items)) unsaved.add(r.project);
@@ -373,7 +377,7 @@ function collect(store: Store, config: Config, pluginVar: string | null, now: ()
       const items = store.readPending(h.keyVar, h.sessionId);
       if (items.length === 0) continue;
       // Before the rows just read: of two rows with one key the later one is right.
-      queues.set(h.keyVar, [...items, ...(queues.get(h.keyVar) ?? [])]);
+      queues.set(h.keyVar, [...items.map((i) => outgoing(i, sources)), ...(queues.get(h.keyVar) ?? [])]);
       released.push(h);
     }
   } else {
@@ -404,7 +408,7 @@ function collect(store: Store, config: Config, pluginVar: string | null, now: ()
     waiting.delete(name);
   }
   if (gone.length > 0) store.logError("request_dropped", String(gone.length));
-  return { waiting: new Set([...waiting.keys(), ...stuck]), queues: [...queues.keys()] };
+  return { waiting: new Set([...waiting.keys(), ...stuck]), queues: [...queues.keys()], sources };
 }
 
 /** A request with its place in the order they came in. */

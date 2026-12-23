@@ -6,7 +6,7 @@
 // - started by the plugin's SessionStart hook and, when it is not running, by the Stop hook
 //   (ensureWatcher), so sessions already open pick a new plugin up on their next turn;
 // - every 30 s it reads Claude Code's files of running sessions, ~/.claude/sessions/<pid>.json
-//   (pid, sessionId, name, status busy or idle, startedAt), and keeps the sessions whose process
+//   (pid, sessionId, name, who gave it, status busy or idle, startedAt), and keeps the sessions whose process
 //   is alive (kill -0, and a start time that matches, so a reused pid does not count);
 // - only sessions that have called a FoxCrew tool count (the rule of T-091, the same as for the
 //   batches): every other session of the computer is dropped before anything is built, so its
@@ -32,6 +32,7 @@ import { CLIENT } from "./batch.ts";
 import { foxcrewHome, isObject, pluginSetup, type PluginSetup } from "./config.ts";
 import { fingerprint } from "./send.ts";
 import { Store } from "./store.ts";
+import { givenName, sourcesOf } from "./transcript.ts";
 import { safeWireValue, sessionName, uuid } from "./values.ts";
 
 export const ALIVE_ENDPOINT = "/api/hook/alive";
@@ -48,7 +49,7 @@ const WATCH_BIN = fileURLToPath(new URL("../bin/foxcrew-watch.mjs", import.meta.
 const SELF = fileURLToPath(import.meta.url);
 
 export type AliveState = "busy" | "idle" | "closed";
-/** What a session file says, the fields the watcher reads and nothing else. */
+/** What a session file says, the fields the watcher reads and nothing else. The name only when a person gave it. */
 export type SessionFile = { pid: number; sessionId: string; name: string | null; status: "busy" | "idle"; startedAt: number | null };
 export type AliveEntry = { session_id: string; session_name: string | null; state: AliveState };
 export type AliveBody = { v: 1; client: string; sent_at: string; sessions: AliveEntry[] };
@@ -58,7 +59,7 @@ export function sessionsDir(env: NodeJS.ProcessEnv): string {
   return join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions");
 }
 
-/** The session files of the folder, the five fields only; a file of another shape is skipped. */
+/** The session files of the folder, the six fields only; a file of another shape is skipped. */
 export function readSessionFiles(dir: string): SessionFile[] {
   let names: string[];
   try {
@@ -82,7 +83,8 @@ export function readSessionFiles(dir: string): SessionFile[] {
     out.push({
       pid,
       sessionId: sessionId.toLowerCase(),
-      name: sessionName(d.name),
+      // A title Claude Code itself makes is of the words of the conversation; it says «auto» of it (T-333).
+      name: d.nameSource === "user" ? sessionName(d.name) : null,
       // Busy with a turn; anything else (idle, or a state a newer Claude Code adds) counts as free.
       status: d.status === "busy" ? "busy" : "idle",
       startedAt: typeof d.startedAt === "number" && Number.isFinite(d.startedAt) ? d.startedAt : null,
@@ -139,6 +141,13 @@ export function openSessions(files: SessionFile[], foxcrew: Set<string>, alive: 
     if (!known || (f.status === "busy" && known.state === "idle")) out.set(f.sessionId, { name: f.name ?? known?.name ?? null, state: f.status });
   }
   return out;
+}
+
+/** The files without the names Claude Code gave to branches: of those too it says that a person gave them (T-333). */
+export function withGivenNames(files: SessionFile[], store: Store): SessionFile[] {
+  if (files.every((f) => givenName(f.name, undefined) === f.name)) return files;
+  const sources = sourcesOf(Object.values(store.readLogs()));
+  return files.map((f) => ({ ...f, name: givenName(f.name, sources.get(f.sessionId)) }));
 }
 
 /** The request body: only the listed fields, every value checked like the batches' (values.ts). */
@@ -293,13 +302,14 @@ export function readTold(home: string, fp: string, dir: string, now: number): Ma
   if (!isObject(data) || data.fp !== fp || data.dir !== dir || typeof data.at !== "number" || !(Math.abs(now - data.at) <= TOLD_MS) || !Array.isArray(data.sessions)) return told;
   for (const s of data.sessions as unknown[]) {
     const id = isObject(s) ? uuid(s.id) : null;
-    if (id) told.set(id, sessionName((s as { name?: unknown }).name));
+    // Not `name`: a watcher before 0.8.0 kept there whatever name the session had.
+    if (id) told.set(id, sessionName((s as { given?: unknown }).given));
   }
   return told;
 }
 
 export function writeTold(store: Store, fp: string, dir: string, now: number, open: Map<string, string | null>): void {
-  store.writeState("watch-open.json", { fp, dir, at: now, sessions: [...open].map(([id, name]) => ({ id, name })) });
+  store.writeState("watch-open.json", { fp, dir, at: now, sessions: [...open].map(([id, given]) => ({ id, given })) });
 }
 
 /** Only these variables reach the watcher: where to send, the key, where the files are. */
@@ -360,7 +370,7 @@ export async function runWatcher(env: NodeJS.ProcessEnv): Promise<void> {
   const watcher = new Watcher({
     ...(fast ? { sendMs: fast * 10, gapMs: fast } : {}),
     now: () => Date.now(),
-    files: () => readSessionFiles(dir),
+    files: () => withGivenNames(readSessionFiles(dir), store),
     alive: (f) => processAlive(f.pid, f.startedAt),
     foxcrew: () => foxcrewSessions(store, plugin.keyVar),
     send: (body) => sendAlive(plugin.config.url, key, body),
