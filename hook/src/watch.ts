@@ -15,6 +15,8 @@
 //   idle, it sends POST /api/hook/alive with each session's id, name and state; a session whose
 //   process ended goes once as closed;
 // - a failed request is simply skipped: nothing is queued or sent again;
+// - what it last told the service to be open it also keeps in state/watch-open.json, so that the
+//   watcher after it says closed what closed in between (T-301);
 // - it ends by itself once no FoxCrew session is open for two scans in a row, when another
 //   watcher (a newer plugin, another key) has taken its lock, when its own files are gone (the
 //   plugin was updated or removed), or after a 401 (the key is refused) — so no process is left
@@ -22,12 +24,12 @@
 // It prints nothing (stdio is closed) and writes only error codes to hook.log, never a name.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLIENT } from "./batch.ts";
-import { foxcrewHome, pluginSetup, type PluginSetup } from "./config.ts";
+import { foxcrewHome, isObject, pluginSetup, type PluginSetup } from "./config.ts";
 import { fingerprint } from "./send.ts";
 import { Store } from "./store.ts";
 import { safeWireValue, sessionName, uuid } from "./values.ts";
@@ -177,6 +179,10 @@ export type WatcherDeps = {
   alive: (f: SessionFile) => boolean;
   foxcrew: () => Set<string>;
   send: (body: AliveBody) => Promise<SendResult>;
+  /** The sessions the watcher before this one told to be open, with their names. */
+  told?: Map<string, string | null>;
+  /** Keeps what the service was just told to be open. */
+  keep?: (open: Map<string, string | null>) => void;
 };
 
 /** One scan of the watcher; `stop` once there is nothing to watch or the key is refused. */
@@ -189,6 +195,8 @@ export class Watcher {
   private readonly deps: WatcherDeps;
   constructor(deps: WatcherDeps) {
     this.deps = deps;
+    // As if this watcher had seen them itself: what is not open any more is said closed.
+    for (const [id, name] of deps.told ?? []) this.open.set(id, { name, state: "idle" });
   }
 
   async scan(): Promise<"go" | "stop" | "unauthorized"> {
@@ -208,7 +216,9 @@ export class Watcher {
     this.open = fresh;
     const sendMs = this.deps.sendMs ?? SEND_MS;
     const gapMs = this.deps.gapMs ?? CHANGE_GAP_MS;
-    const due = now - this.lastSent >= sendMs || (this.changed && now - this.lastSent >= gapMs);
+    // Also when the clock went back: else nothing would be said until it catches up (T-301).
+    const since = Math.abs(now - this.lastSent);
+    const due = since >= sendMs || (this.changed && since >= gapMs);
     if (due && (fresh.size > 0 || this.closed.size > 0)) {
       const entries: AliveEntry[] = [
         ...[...fresh].map(([id, s]) => ({ session_id: id, session_name: s.name, state: s.state as AliveState })),
@@ -216,6 +226,7 @@ export class Watcher {
       ];
       const result = await this.deps.send(aliveBody(entries, new Date(now)));
       if (result === "unauthorized") return "unauthorized";
+      if (result === "sent") this.deps.keep?.(new Map([...fresh].map(([id, s]) => [id, s.name])));
       // Sent or not, this round is over: nothing is queued; a closed session is said once.
       this.lastSent = now;
       this.changed = false;
@@ -243,16 +254,52 @@ export function readLock(home: string): WatchLock | null {
   }
 }
 
-function writeLock(home: string, lock: WatchLock): void {
-  const path = lockPath(home);
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(lock), { mode: 0o600 });
-  renameSync(tmp, path);
+/** The version in «foxcrew-hook/1.2.3» is this one's or a later one. */
+function notOlder(client: string): boolean {
+  const parts = (c: string) => /^foxcrew-hook\/(\d+)\.(\d+)\.(\d+)$/.exec(c)?.slice(1).map(Number);
+  const [theirs, own] = [parts(client), parts(CLIENT)];
+  if (!theirs || !own) return false;
+  const differs = own.findIndex((n, i) => n !== theirs[i]);
+  return differs < 0 || (theirs[differs] ?? 0) > (own[differs] ?? 0);
 }
 
-/** The lock names a running watcher of this plugin version and this key. */
+/**
+ * The lock names a running watcher of this key and of this plugin version or a newer one. Up to
+ * 0.6.0 a watcher gave way to any other version: a session opened before an update takes the lock
+ * from the newer watcher on its turn, and a session of the new version takes it back.
+ */
 export function lockHeld(lock: WatchLock | null, fp: string, alive: (pid: number, startedAt: number) => boolean = processAlive): boolean {
-  return lock !== null && lock.client === CLIENT && lock.fp === fp && alive(lock.pid, lock.startedAt);
+  return lock !== null && notOlder(lock.client) && lock.fp === fp && alive(lock.pid, lock.startedAt);
+}
+
+// ---------------------------------------------------------------- what the service was told, for the next watcher
+
+/** Older than this it says nothing: the service has counted those sessions as closed itself. */
+const TOLD_MS = 2 * SEND_MS;
+
+function toldPath(home: string): string {
+  return join(home, "state", "watch-open.json");
+}
+
+/** What the watcher before this one told to be open: with this key, from this folder of session files. */
+export function readTold(home: string, fp: string, dir: string, now: number): Map<string, string | null> {
+  const told = new Map<string, string | null>();
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(toldPath(home), "utf8"));
+  } catch {
+    return told;
+  }
+  if (!isObject(data) || data.fp !== fp || data.dir !== dir || typeof data.at !== "number" || !(Math.abs(now - data.at) <= TOLD_MS) || !Array.isArray(data.sessions)) return told;
+  for (const s of data.sessions as unknown[]) {
+    const id = isObject(s) ? uuid(s.id) : null;
+    if (id) told.set(id, sessionName((s as { name?: unknown }).name));
+  }
+  return told;
+}
+
+export function writeTold(store: Store, fp: string, dir: string, now: number, open: Map<string, string | null>): void {
+  store.writeState("watch-open.json", { fp, dir, at: now, sessions: [...open].map(([id, name]) => ({ id, name })) });
 }
 
 /** Only these variables reach the watcher: where to send, the key, where the files are. */
@@ -264,7 +311,7 @@ function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Starts the watcher when a FoxCrew session is open, unless one of this version and key runs or the
+ * Starts the watcher when a FoxCrew session is open, unless one of this key and version, or newer, runs or the
  * key was refused (a 401 of a batch or of a signal). Returns whether it started one. Called by
  * SessionStart and by every Stop.
  */
@@ -300,11 +347,11 @@ export async function runWatcher(env: NodeJS.ProcessEnv): Promise<void> {
   const key = plugin.keys[plugin.keyVar] ?? "";
   const fp = fingerprint(plugin.config.url, key);
   if (store.blockedFingerprint(plugin.keyVar) === fp) return;
-  // Another watcher of this version and key runs already: this one is not needed.
+  // Another watcher of this key and version, or a newer one, runs already: this one is not needed.
   const held = readLock(home);
   if (held && held.pid !== process.pid && lockHeld(held, fp)) return;
   const me: WatchLock = { pid: process.pid, startedAt: processStart(process.pid) ?? Date.now(), client: CLIENT, fp };
-  writeLock(home, me);
+  store.writeState("watch.json", me);
 
   const dir = sessionsDir(env);
   // FOXCREW_WATCH_SCAN_MS exists only for the tests: a faster scan, and the signals paced to it.
@@ -317,6 +364,8 @@ export async function runWatcher(env: NodeJS.ProcessEnv): Promise<void> {
     alive: (f) => processAlive(f.pid, f.startedAt),
     foxcrew: () => foxcrewSessions(store, plugin.keyVar),
     send: (body) => sendAlive(plugin.config.url, key, body),
+    told: readTold(home, fp, dir, Date.now()),
+    keep: (open) => writeTold(store, fp, dir, Date.now(), open),
   });
   for (;;) {
     // Taken over by a newer watcher, or the plugin's files are gone: end.

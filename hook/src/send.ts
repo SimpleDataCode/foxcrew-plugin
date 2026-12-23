@@ -69,7 +69,7 @@ export function tidyQueue(store: Store, project: string, now: number, maxBytes: 
   };
   // Not a row this version sends: it would stay for ever.
   let kept = drop("queue_unsendable", all, all.filter((i) => wireItem(i) !== null));
-  kept = drop("queue_expired", kept, kept.filter((i) => now - (rowTime(i) ?? now) <= QUEUE_MAX_AGE_MS));
+  kept = drop("queue_expired", kept, kept.filter((i) => store.ages(now) - (rowTime(i) ?? now) <= QUEUE_MAX_AGE_MS));
   const bytes = kept.map((i) => Buffer.byteLength(JSON.stringify(i)) + 1);
   let total = bytes.reduce((sum, b) => sum + b, 0);
   if (total > maxBytes) {

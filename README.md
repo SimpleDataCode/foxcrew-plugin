@@ -32,10 +32,15 @@ Or inside Claude Code:
 
 In the VS Code extension: type `/plugins`, add `SimpleDataCode/foxcrew-plugin` on the Marketplaces tab, then install foxcrew with **Install for you**. Plugins installed in VS Code are also available in the CLI, and the other way round.
 
-Claude Code asks for the key when the plugin is enabled. To set or change it later, run `/plugin`, open foxcrew and choose Configure; then restart Claude Code.
+Claude Code asks for the key when the plugin is enabled. To set or change it later, run `/plugin`, open foxcrew and choose Configure; then restart Claude Code (see below for a key of another workspace).
 
 - The key is kept in the system's secure storage, such as the macOS Keychain. It is not written to any settings file.
 - One key per Claude Code install: the same key opens your projects in every folder.
+- To change to a key of another workspace, so that everything is counted where it belongs:
+  1. let the turns and the background subagents of all open sessions end;
+  2. change the key;
+  3. restart every open session, also the one you changed the key in, before its first message. The panel reloads the plugin there by itself, but the hook learns which key a session has only when the session is opened.
+- What was counted under the old key is never sent with the new one: it waits for a session that still has the old key, and is forgotten after 7 days.
 
 If you connected FoxCrew by hand before (`claude mcp add foxcrew …`), remove that server in each folder: `claude mcp remove foxcrew -s local`. While it is there, Claude Code uses it instead of the plugin's server, because both point to the same address.
 
@@ -52,7 +57,7 @@ Then restart Claude Code, or run `/reload-plugins` in a running session.
 
 - A new version arrives only when its `version` in `.claude-plugin/plugin.json` changes.
 - Your key and the hook's queue are kept across updates.
-- Sessions opened before the update run the old hook until they are restarted or reloaded. Up to version 0.5.0 a turn or a subagent that finished at the same moment as another could be missed; from 0.6.0 it is not, once every open session runs the new version.
+- Sessions opened before the update run the old hook until they are restarted or reloaded. Up to version 0.5.0 a turn or a subagent that finished at the same moment as another could be missed; from 0.6.0 it is not, once every open session runs the new version. Until then an old session may also stop the new version's watcher (see "Whether a session is open"); the next turn of a new session starts it again.
 
 ## Remove
 
@@ -116,7 +121,9 @@ The hook keeps its state in the plugin's data folder (`~/.claude/plugins/data/fo
 - the queue of rows not yet accepted: at most 90 days and 120 MB, the oldest go first; a row FoxCrew keeps refusing for a day is dropped;
 - `inbox/`: what each run of the hook was started for, until it is done. When several sessions finish at once, one run does the work of all;
 - the held rows of other sessions;
-- `state/watch.json`: the running watcher's pid, start time, version and key fingerprint;
+- `state/watch.json`: the running watcher's pid, start time, version and key fingerprint; `state/watch-open.json`: the FoxCrew sessions it last told FoxCrew to be open, so that the next watcher can say which have closed;
+- `state/sessions.json`: which key each session was last seen with, as a fingerprint, and how long its logs were when it was opened; `state/keys.json`: fingerprints of the keys this computer has had, never a key;
+- `state/clock.json`: the time by which ages are counted, so that a clock that ran ahead for a while wipes nothing;
 - `hook.log`: one line per error, with a code and a place and no content; at 1 MB it becomes `hook.log.1`.
 
 ## If a call fails after a pause
@@ -136,6 +143,6 @@ The hook needs nothing of the kind: it starts a new connection every time, and w
 | `.claude-plugin/plugin.json` | The plugin and its one option, `key`. |
 | `.claude-plugin/marketplace.json` | This repository as a marketplace with one plugin. |
 | `.mcp.json` | The FoxCrew MCP server, with the key as a Bearer token. |
-| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node and starts the watcher, and after compaction or resume gives the session its seat code back. |
+| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node, writes down which key the session was opened with (a fingerprint) and starts the watcher, and after compaction or resume gives the session its seat code back. |
 | `hooks/foxcrew.sh` | The launcher: runs the hook and starts the watcher when Node 26 or later is found, else ends quietly. |
 | `hook/` | The hook itself (TypeScript run by Node directly, no build step). |

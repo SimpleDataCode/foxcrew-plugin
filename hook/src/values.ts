@@ -2,6 +2,8 @@
 // log could carry text in any field, so each value must look like what it claims to be.
 // A value that fails is dropped (and counted as a parse miss); it is never sent.
 
+import { isAbsolute } from "node:path";
+
 // The shapes Claude Code writes (counted on real logs in the T-013 review, round 2):
 // session and prompt ids are uuids, request ids are "req_" + base62, agent ids are hex.
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +39,14 @@ export function requestId(v: unknown): string | null {
 
 export function agentId(v: unknown): string | null {
   return typeof v === "string" && AGENT_ID.test(v) ? v : null;
+}
+
+/**
+ * The path of a session's log: whole, and to a .jsonl. Not held to one folder: a session may have a
+ * folder of its own (CLAUDE_CONFIG_DIR), and its log is read by a run of any other session.
+ */
+export function logPath(v: unknown): string | null {
+  return typeof v === "string" && isAbsolute(v) && v.endsWith(".jsonl") ? v : null;
 }
 
 /** A timestamp, re-written as ISO 8601 UTC; anything that does not parse is null. */
