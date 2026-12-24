@@ -13,7 +13,7 @@ You install it once. It works in every folder, with your personal FoxCrew key.
 - **Node 26 or later** as `node` on the `PATH` Claude Code runs with, for the hook.
   - Without it, tasks through MCP work as usual, but time and tokens are not counted.
   - Each new session then shows one message about it. No turn shows a hook error.
-- Your personal FoxCrew key (`fxp_…`), from Settings at app.foxcrew.org.
+- Your personal FoxCrew key (`fxp_…`). You make it on the site and put it into Claude Code once: see [The key](#the-key).
 
 ## Install
 
@@ -30,9 +30,38 @@ Or inside Claude Code:
 /plugin install foxcrew@foxcrew
 ```
 
+Choose **Install for you**: the window for the key opens next.
+
 In the VS Code extension: type `/plugins`, add `SimpleDataCode/foxcrew-plugin` on the Marketplaces tab, then install foxcrew with **Install for you**. Plugins installed in VS Code are also available in the CLI, and the other way round.
 
-Claude Code asks for the key when the plugin is enabled. To set or change it later, run `/plugin`, open foxcrew and choose Configure; then restart Claude Code (see below for a key of another workspace).
+## The key
+
+The plugin works with your personal FoxCrew key, one for each computer.
+
+### Make it
+
+On [app.foxcrew.org](https://app.foxcrew.org/my-sign-in#your-keys) open **Sign-in › Your keys** (Sign-in is in the menu under your name, at the top right), press **New key**, name the computer, press **Make the key** and copy it.
+
+- The key starts with `fxp_` and is shown once, when it is made. Nobody can see it later. If you lost it, make a new one.
+- The row "FoxCrew for Mac · (your computer)", marked "Read only", is the key of the FoxCrew app for Mac. The plugin does not work with it: make a key with **New key**.
+- A new computer gets a new key. You do not need the key of your other computer for that, and you do not need to revoke it: **Revoke…** stops the sessions on that computer.
+
+### Put it into Claude Code
+
+Do it once, in a terminal. The VS Code extension on the same computer uses the same key.
+
+1. Start `claude` in any folder. If it asks whether you trust the folder, choose **Yes, I trust this folder**: "No, exit" is chosen at first, and Enter alone closes Claude Code.
+2. Type `/plugin configure foxcrew@foxcrew` and press Enter. When you install the plugin inside Claude Code, the same window opens by itself.
+3. Paste the key into **FoxCrew key** and press Enter. Claude Code answers "Saved plugin options", or "Installed and configured foxcrew" after an install, and the plugin works in this session at once.
+4. Check it: type `/mcp`. The row `plugin:foxcrew:foxcrew` has a ✔ and the number of its tools. If it has a ✘, press Enter on it: it says why, for example that the key does not fit.
+5. Restart the other sessions that are open, those in VS Code too.
+
+Two hints of Claude Code can lead you astray:
+
+- **"Unknown subcommand".** The window of the VS Code extension may answer this to `/plugin configure foxcrew@foxcrew`. Open a terminal and do the steps above there.
+- **`--config KEY=VALUE`.** After an install in a terminal Claude Code offers it as another way. Do not use it: the key becomes a part of the command, so it stays in the history of your commands.
+
+What else to know:
 
 - The key is kept in the system's secure storage, such as the macOS Keychain. It is not written to any settings file.
 - One key per Claude Code install: the same key opens your projects in every folder.
@@ -66,7 +95,7 @@ claude plugin uninstall foxcrew@foxcrew
 claude plugin marketplace remove foxcrew
 ```
 
-Uninstalling deletes the plugin's data folder, including rows that were never sent. To remove the saved key too, clear it in `/plugin` › foxcrew › Configure before uninstalling.
+Uninstalling deletes the saved key and the plugin's data folder, including rows that were never sent. The key itself still works: revoke it in Sign-in › Your keys if you no longer need it.
 
 ## What is sent
 

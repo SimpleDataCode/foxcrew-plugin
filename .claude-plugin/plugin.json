@@ -1,6 +1,6 @@
 {
   "name": "foxcrew",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "FoxCrew in Claude Code: the FoxCrew MCP server for tasks, and a hook that sends token counts and turn times of FoxCrew sessions.",
   "author": {
     "name": "FoxCrew"
@@ -12,7 +12,7 @@
     "key": {
       "type": "string",
       "title": "FoxCrew key",
-      "description": "Your personal FoxCrew key (fxp_…), from Settings at app.foxcrew.org. It opens your projects in every folder. Kept in the system's secure storage.",
+      "description": "Make it at app.foxcrew.org: Sign-in › Your keys › New key. It starts with fxp_ and is shown once. The key of FoxCrew for Mac (Read only) does not work here. Kept in the system's secure storage.",
       "sensitive": true,
       "required": true
     }
