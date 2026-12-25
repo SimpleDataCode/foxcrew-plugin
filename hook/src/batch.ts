@@ -1,7 +1,7 @@
 // The batch the hook sends: numbers, ids and names only (docs/hook-contract.md).
 // Every field that may leave the computer is listed here; tests check that nothing else does.
 
-export const CLIENT = "foxcrew-hook/0.8.0";
+export const CLIENT = "foxcrew-hook/0.9.0";
 
 export type UsageItem = {
   kind: "usage";

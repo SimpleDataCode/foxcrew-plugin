@@ -21,6 +21,8 @@ const SESSION_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._\-&+#,()]{0,63}$/u;
 export const PROJECT_KEY = /^fxk_[A-Za-z0-9_-]{43}$/;
 // The key of the plugin option (T-091): a person's key (fxp_, T-094) or a project key.
 export const PLUGIN_KEY = /^fx[kp]_[A-Za-z0-9_-]{43}$/;
+/** Of the two the person's: only a person can answer a permission request (T-415). */
+export const PERSON_KEY = /^fxp_/;
 // The plugin's queue and logs are named after the key's fingerprint, never the key.
 export const PLUGIN_PREFIX = "FOXCREW_PLUGIN_";
 // A FoxCrew tool, as the plugin's MCP server names it or as a server added by hand under the

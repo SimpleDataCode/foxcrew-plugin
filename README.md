@@ -4,6 +4,7 @@
 
 - **The FoxCrew MCP server** (`https://app.foxcrew.org/mcp`): sessions read and move their tasks.
 - **A hook** that sends the token counts and turn times of FoxCrew sessions after every turn.
+- **Permission requests in FoxCrew**, off until you switch them on: you answer Allow or Deny to a waiting session from your phone.
 
 You install it once. It works in every folder, with your personal FoxCrew key.
 
@@ -11,7 +12,7 @@ You install it once. It works in every folder, with your personal FoxCrew key.
 
 - Claude Code with plugin support.
 - **Node 26 or later** as `node` on the `PATH` Claude Code runs with, for the hook.
-  - Without it, tasks through MCP work as usual, but time and tokens are not counted.
+  - Without it, tasks through MCP work as usual, but time and tokens are not counted, and permission requests stay in the session's window.
   - Each new session then shows one message about it. No turn shows a hook error.
 - Your personal FoxCrew key (`fxp_…`). You make it on the site and put it into Claude Code once: see [The key](#the-key).
 
@@ -52,9 +53,10 @@ Do it once, in a terminal. The VS Code extension on the same computer uses the s
 
 1. Start `claude` in any folder. If it asks whether you trust the folder, choose **Yes, I trust this folder**: "No, exit" is chosen at first, and Enter alone closes Claude Code.
 2. Type `/plugin configure foxcrew@foxcrew` and press Enter. When you install the plugin inside Claude Code, the same window opens by itself.
-3. Paste the key into **FoxCrew key** and press Enter. Claude Code answers "Saved plugin options", or "Installed and configured foxcrew" after an install, and the plugin works in this session at once.
-4. Check it: type `/mcp`. The row `plugin:foxcrew:foxcrew` has a ✔ and the number of its tools. If it has a ✘, press Enter on it: it says why, for example that the key does not fit.
-5. Restart the other sessions that are open, those in VS Code too.
+3. Paste the key into **FoxCrew key** and press Enter. Claude Code answers "Saved plugin options", or "Installed and configured foxcrew" after an install.
+4. Type `/reload-plugins --force` and press Enter. If you have already sent a message in this session, the plugin may start working only after this. If it works already, this does no harm. In the VS Code panel this command is not enough. Start a new session there: it takes the saved key by itself.
+5. Check it: type `/mcp`. The row `plugin:foxcrew:foxcrew` has a ✔ and the number of its tools. If it has a ✘, press Enter on it: it says why, for example that the key does not fit, and offers **Reconnect**. If there is no such row at all, or Claude Code says "No MCP servers loaded", the plugin was not reloaded (step 4), it is off (`/plugin list` shows it as off) or the key was not entered (step 2).
+6. Restart the other sessions that are open, those in VS Code too.
 
 Two hints of Claude Code can lead you astray:
 
@@ -117,9 +119,54 @@ For those sessions the hook sends numbers, ids and names only:
 
 A single `claude -p` run is not counted. Claude Code exits right after the answer, before the hook running in the background has finished. Sessions in a terminal window or in VS Code are counted.
 
-It never sends prompts, answers, tool input or output (seat codes included), file paths or file contents. It reads only the name of a tool call, to see that it is a FoxCrew tool.
+This hook never sends prompts, answers, tool input or output (seat codes included), file paths or file contents. It reads only the name of a tool call, to see that it is a FoxCrew tool.
+
+There is one exception, and you switch it on yourself: a permission request goes to FoxCrew with the command or the text it asks about. See [Permission requests](#permission-requests).
 
 A name that Claude Code made up itself is not sent, because it is made of the words of your conversation: the title of a session you did not name, and the name `/branch` gives when you give none (`… (Branch)`). One case cannot be told apart: after `/rename` without a name Claude Code also makes one up, and writes it down as yours. That name is sent.
+
+## Permission requests
+
+A session stops when it needs your permission, and waits until somebody answers in its window. With this switched on you can also answer in FoxCrew, from any device.
+
+It is off until you switch it on: [app.foxcrew.org](https://app.foxcrew.org/my-sign-in), **Sign-in › Permission requests**. You switch it off in the same place. It stops at once, also for the requests that are waiting. If you are in several workspaces, each has its own switch.
+
+You need a passkey for it. A passkey you add now can confirm Allow 24 hours later, or at once when you confirm it with one that can already.
+
+How it goes:
+
+1. A session that works with FoxCrew asks for permission. The question stands in its window as always.
+2. The plugin sends the question to FoxCrew, and FoxCrew tells you: in the bell, and in Telegram where your chat is connected. The message in Telegram never has the command.
+3. You read what the session wants to run and press **Allow** or **Deny**. Allow asks for your passkey, Deny does not.
+4. The first answer counts, in the window or in FoxCrew. Allow is for this one call only: it never adds a rule and changes nothing in what runs.
+
+**What is sent, only while it is switched on:**
+
+- the name of the tool and everything it was given: for a command the whole command, for a file its path and the new text;
+- the folder the session works in, the session's id and its name.
+
+FoxCrew keys and seat codes in it are replaced by `***`. **Other secrets are not recognized:** a password written into a command is sent with it.
+
+In FoxCrew only you see a request: nobody else in your workspace does, not even its Owner. Its text is kept on FoxCrew's servers and deleted 7 days after the request is closed.
+
+While it is switched off, the plugin asks FoxCrew at each request only whether it is on, with the session's id and name. A session that has never called a FoxCrew tool does not ask even that.
+
+**What stays in the window only:**
+
+- questions with answers to choose from, and plans;
+- requests of subagents;
+- requests of a session that has no seat in a FoxCrew project. FoxCrew finds a seat by its session name: name the session as shown beside the seat in Team (type `/rename` and the name). The same goes for an archived project and for a project where you are a Viewer;
+- requests of a session that runs anywhere but in the terminal or in the VS Code panel. A run without a window, such as `claude -p`, sends nothing: its requests go as they do without the plugin.
+
+What else to know:
+
+- The plugin waits for an hour. After that the question stays in the window, and you can answer it there.
+- When FoxCrew cannot be reached, or anything about its answer is unclear, nothing is allowed: the question stays in the window.
+- A text too long for FoxCrew to show whole, over 20,000 characters, cannot be allowed there: press Deny, or answer in the window.
+- When the computer has slept or lost its network for more than a minute, the plugin asks you again in FoxCrew. Answer the new request; the old one is closed.
+- When the computer falls asleep in the very moment your answer arrives, FoxCrew may say that the session goes on while it still asks in its window. Nothing is run then.
+- After an answer in the window the request in FoxCrew closes by itself. There are two exceptions. When a session asks for two equal calls at one moment, an answer to one closes both in FoxCrew, and the other stays in the window. When a hook of another plugin has changed the command, FoxCrew shows the changed one, the one that will run, but may not notice that the call was already answered, in the window or by that plugin.
+- Nothing of a request is written to a file by the plugin.
 
 ## Whether a session is open
 
@@ -175,6 +222,6 @@ The hook needs nothing of the kind: it starts a new connection every time, and w
 | `.claude-plugin/plugin.json` | The plugin and its one option, `key`. |
 | `.claude-plugin/marketplace.json` | This repository as a marketplace with one plugin. |
 | `.mcp.json` | The FoxCrew MCP server, with the key as a Bearer token. |
-| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; SessionStart checks for Node, writes down which key the session was opened with (a fingerprint) and starts the watcher, and after compaction or resume gives the session its seat code back. |
+| `hooks/hooks.json` | Stop and SubagentStop run the hook in the background; PermissionRequest sends a permission request to FoxCrew, when you have switched that on, and waits for your answer; SessionStart checks for Node, writes down which key the session was opened with (a fingerprint) and starts the watcher, and after compaction or resume gives the session its seat code back. |
 | `hooks/foxcrew.sh` | The launcher: runs the hook and starts the watcher when Node 26 or later is found, else ends quietly. |
 | `hook/` | The hook itself (TypeScript run by Node directly, no build step). |
